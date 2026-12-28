@@ -1,6 +1,8 @@
 # Builds the release files when a version tag (v1.0.0, ...) is pushed and
 # attaches them to a draft GitHub release, to be checked and published by
 # hand. Uses only GitHub's own actions plus tools installed from crates.io.
+# No macOS files yet: Omniput can't run as the main computer on a Mac (a Mac
+# can be a target, which needs nothing).
 name: Release
 
 on:
@@ -59,40 +61,8 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Rust toolchain
-        run: |
-          rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
-          rustup default stable
-      - name: Build (Apple silicon and Intel)
-        run: |
-          cargo build --release --locked -p omniput --target aarch64-apple-darwin
-          cargo build --release --locked -p omniput --target x86_64-apple-darwin
-      - name: Universal binary and package
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          mkdir -p dist pkgroot/usr/local/bin
-          lipo -create -output pkgroot/usr/local/bin/omniput \
-            target/aarch64-apple-darwin/release/omniput \
-            target/x86_64-apple-darwin/release/omniput
-          tar -C pkgroot/usr/local/bin -czf "dist/omniput-${version}-macos-universal.tar.gz" omniput
-          pkgbuild --root pkgroot --identifier io.github.omniput \
-            --version "$version" --install-location / \
-            "dist/omniput-${version}-macos-universal.pkg"
-          ls -l dist
-      - uses: actions/upload-artifact@v7
-        with:
-          name: macos
-          path: dist/*
-          if-no-files-found: error
-
   release:
-    needs: [linux, windows, macos]
+    needs: [linux, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the draft release

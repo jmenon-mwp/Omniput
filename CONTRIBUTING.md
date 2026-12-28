@@ -76,5 +76,6 @@ never hold keys.
 ## Releases
 
 Maintainers tag `vX.Y.Z` on `main`; GitHub Actions builds the Windows
-`.exe`, the Linux `.deb` and `.rpm`, the macOS package, and SHA-256 sums,
+`.exe`, the Linux `.deb` and `.rpm`, and SHA-256 sums (no macOS files until
+Omniput runs on a Mac as the main computer),
 and attaches them to a draft release for review.
