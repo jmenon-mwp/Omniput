@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use omniput_core::config::Config;
 use omniput_core::event::Event;
+use omniput_core::layout::{Half, Layout, Place, Side};
 use omniput_core::platform::Tray;
 use omniput_core::runtime::Runtime;
 
@@ -76,6 +77,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         Mode::Foreground { .. } => Panel::foreground(),
     };
     let mut rt: Rt = Runtime::new(input, link, panel, config.names());
+    apply_layout(&mut rt, &config);
 
     unsafe {
         libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
@@ -147,6 +149,18 @@ pub fn run(mode: Mode) -> Result<(), String> {
                         match request {
                             Request::Switch(slot) => rt.handle(Event::TrayRequest { slot }, now()),
                             Request::Connect => rt.transport_mut().connect_all(),
+                            Request::Edge(side) => rt.handle(Event::Edge { side }, now()),
+                            Request::Layout { from, places } => {
+                                let answer = match save_layout(&mut config, &places) {
+                                    Ok(()) => {
+                                        apply_layout(&mut rt, &config);
+                                        say!("The layout of the computers changed.");
+                                        serde_json::json!({ "saved": true })
+                                    }
+                                    Err(e) => serde_json::json!({ "error": e }),
+                                };
+                                rt.tray_mut().reply(from, &answer);
+                            }
                         }
                     }
                 }
@@ -239,6 +253,7 @@ fn drain(rt: &mut Rt, config: &mut Config, first_calls: &mut BTreeSet<u8>) -> Re
             config.save(Path::new(CONFIG)).map_err(|e| e.to_string())?;
             rt.transport_mut().set_addresses(addresses(config));
             rt.set_computers(config.names(), now());
+            apply_layout(rt, config);
             rt.handle(Event::LinkUp { slot }, now());
             say!("Connected to {name}. Ctrl+Alt+{} switches to it.", slot + 1);
             rt.tray_mut().notify(
@@ -250,6 +265,50 @@ fn drain(rt: &mut Rt, config: &mut Config, first_calls: &mut BTreeSet<u8>) -> Re
             );
         }
     }
+}
+
+/// The layout as (side, slot, half) for each placed, still paired computer.
+fn places(config: &Config) -> Vec<(Side, u8, Half)> {
+    Side::ALL
+        .into_iter()
+        .filter_map(|side| {
+            let place = config.layout.get(side)?;
+            Some((side, config.slot_of(&place.id)?, place.half))
+        })
+        .collect()
+}
+
+/// Tell the core and the tray where the computers sit.
+fn apply_layout(rt: &mut Rt, config: &Config) {
+    rt.set_sides(config.side_slots());
+    rt.tray_mut().set_layout(&places(config));
+}
+
+/// A layout from the arrange window: check it and keep it.
+fn save_layout(config: &mut Config, places: &[(Side, u8, Half)]) -> Result<(), String> {
+    let mut layout = Layout::default();
+    for &(side, slot, half) in places {
+        let computer = (slot as usize)
+            .checked_sub(1)
+            .and_then(|i| config.computers.get(i))
+            .ok_or("that computer is no longer paired; reopen the window")?;
+        if layout.get(side).is_some() {
+            return Err(format!("two computers on the {} side", side.name()));
+        }
+        layout.set(
+            side,
+            Some(Place {
+                id: computer.id.clone(),
+                half,
+            }),
+        );
+    }
+    layout.validate()?;
+    let mut new = config.clone();
+    new.layout = layout;
+    new.save(Path::new(CONFIG)).map_err(|e| e.to_string())?;
+    *config = new;
+    Ok(())
 }
 
 fn name(config: &Config, slot: u8) -> String {
@@ -266,6 +325,7 @@ fn reload(rt: &mut Rt, config: &mut Config) {
             *config = new;
             rt.transport_mut().set_addresses(addresses(config));
             rt.set_computers(config.names(), now());
+            apply_layout(rt, config);
             for slot in 1..=config.computers.len() as u8 {
                 if rt
                     .transport()

@@ -61,6 +61,22 @@ The service's log: `journalctl -u omniput -n 100`.
 | Start holding a letter on the target, then press Ctrl+Alt+1 | the letter stops repeating at once |
 | Num Lock and Caps Lock on the target | the target's state changes, not the main computer's |
 
+## Screen edges
+
+Open **Computer layout...** from the tray menu, drag a target to the
+left, and save. On Linux this needs an X11 session.
+
+| Do | Expect |
+|---|---|
+| Push the pointer against the bottom half of the left edge | switches to that target; its pointer appears at its right edge |
+| Push against the top half of the left edge, or a corner | nothing; the desktop's own hot corner still works |
+| In the layout window, click the top half of the left edge, save, try again | now the top half switches and the bottom half doesn't |
+| Ctrl+Alt+1, then keep pushing left without moving away | nothing; move away from the edge and push again to switch |
+| Drag a window against the edge with the button held | nothing switches |
+| Two monitors side by side: push against the edge between them | the pointer moves to the other monitor; no switch |
+| Turn the target off, then push against its edge | "Could not reach NAME"; input stays here |
+| Linux on Wayland | the layout window says edges don't switch; hotkeys work |
+
 ## Failures
 
 | Do | Expect |

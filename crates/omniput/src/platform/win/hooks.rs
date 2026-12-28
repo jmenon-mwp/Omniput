@@ -8,6 +8,11 @@
 //! without pointer acceleration or screen edges. If Raw Input is silent the
 //! hook's own positions are used instead.
 //!
+//! While not captured, the mouse's own motion also feeds an [`EdgeWatch`]:
+//! a push against the switching half of an outer screen edge sends
+//! `Event::Edge`. That reads the pointer position and the monitors, never
+//! keys.
+//!
 //! Events injected by software (on-screen keyboards, remote tools) are left
 //! alone and never forwarded. Nothing here records or logs keys.
 //!
@@ -22,10 +27,17 @@ use std::sync::{Mutex, OnceLock};
 
 use omniput_core::event::{Event, InputEvent, MouseButton};
 use omniput_core::keymap::{self, Usage};
+use omniput_core::layout::{EdgeWatch, Rect, Side, Zones};
 use omniput_core::platform::InputCapture;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromPoint,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_NUMLOCK, VK_PAUSE};
 use windows::Win32::UI::Input::{
     GetRawInputData, HRAWINPUT, MOUSE_MOVE_ABSOLUTE, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER,
@@ -45,6 +57,8 @@ struct Shared {
     /// Where the cursor was when capture started (for the fallback).
     pinned: Mutex<Option<POINT>>,
     last_raw: AtomicU64,
+    /// Which screen edges switch (from the layout).
+    zones: Mutex<Zones>,
 }
 
 static SHARED: OnceLock<Shared> = OnceLock::new();
@@ -53,6 +67,7 @@ static SHARED: OnceLock<Shared> = OnceLock::new();
 struct HookState {
     keys_down: HashSet<u8>, // to drop auto-repeat
     wheel: i32,             // sub-notch wheel remainder
+    edges: EdgeWatch,
 }
 
 thread_local! {
@@ -69,6 +84,15 @@ impl fmt::Display for HookError {
 impl std::error::Error for HookError {}
 
 pub struct Hooks;
+
+impl Hooks {
+    /// The layout changed: which screen edges switch now.
+    pub fn set_zones(&self, zones: Zones) {
+        if let Some(shared) = SHARED.get() {
+            *shared.zones.lock().unwrap() = zones;
+        }
+    }
+}
 
 impl InputCapture for Hooks {
     type Error = HookError;
@@ -95,6 +119,7 @@ pub fn start(waker: Waker) -> Result<Hooks, String> {
             captured: AtomicBool::new(false),
             pinned: Mutex::new(None),
             last_raw: AtomicU64::new(0),
+            zones: Mutex::new(Zones::default()),
         })
         .map_err(|_| "hooks started twice".to_string())?;
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
@@ -117,6 +142,8 @@ pub fn start(waker: Waker) -> Result<Hooks, String> {
 
 unsafe fn install() -> Result<(), String> {
     unsafe {
+        // Real pixels for the pointer and the monitors, whatever their scaling.
+        let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let module = GetModuleHandleW(None).map_err(|e| e.to_string())?;
         SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), Some(module.into()), 0)
             .map_err(|e| format!("installing the keyboard hook: {e}"))?;
@@ -301,11 +328,56 @@ unsafe extern "system" fn raw_proc(
                         dx: mouse.lLastX,
                         dy: mouse.lLastY,
                     });
+                } else if let Some(side) = edge(mouse.lLastX, mouse.lLastY) {
+                    shared().waker.send(AppEvent::Core(Event::Edge { side }));
                 }
             }
         }
     }
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+/// The mouse moved this PC's pointer by (`dx`, `dy`) counts: a push against
+/// a switching edge?
+fn edge(dx: i32, dy: i32) -> Option<Side> {
+    let zones = *shared().zones.lock().unwrap();
+    if zones.is_empty() {
+        return None;
+    }
+    let mut p = POINT::default();
+    unsafe { GetCursorPos(&mut p) }.ok()?;
+    let monitor = monitor_at(p.x, p.y)?;
+    let beyond = |x, y| monitor_at(x, y).is_some();
+    STATE.with_borrow_mut(|s| {
+        if s.edges.zones() != zones {
+            s.edges.set_zones(zones);
+        }
+        s.edges.motion((p.x, p.y), monitor, beyond, (dx, dy), now())
+    })
+}
+
+/// The monitor holding a point, if any.
+fn monitor_at(x: i32, y: i32) -> Option<Rect> {
+    unsafe {
+        let handle = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL);
+        if handle.is_invalid() {
+            return None;
+        }
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(handle, &mut info).as_bool() {
+            return None;
+        }
+        let r = info.rcMonitor;
+        Some(Rect {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+        })
+    }
 }
 
 unsafe extern "system" fn desktop_switched(

@@ -9,6 +9,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::MAX_TARGETS;
+use crate::layout::{Layout, Zones};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -19,6 +20,10 @@ pub struct Config {
     /// Paired computers in hotkey order: the first is Ctrl+Alt+2.
     #[serde(default, rename = "computer")]
     pub computers: Vec<Computer>,
+    /// Which computers sit left, right, above and below this one, for
+    /// switching at the screen edges. Empty: edges never switch.
+    #[serde(default, skip_serializing_if = "Layout::is_empty")]
+    pub layout: Layout,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,9 +106,23 @@ impl Config {
     }
 
     /// Removes the computer on Ctrl+Alt+`hotkey`; the ones after it move up.
+    /// It leaves the layout too.
     pub fn forget(&mut self, hotkey: u8) -> Option<Computer> {
         let i = (hotkey as usize).checked_sub(2)?;
-        (i < self.computers.len()).then(|| self.computers.remove(i))
+        let gone = (i < self.computers.len()).then(|| self.computers.remove(i))?;
+        self.layout.remove(&gone.id);
+        Some(gone)
+    }
+
+    /// The slot (1 is Ctrl+Alt+2) of the computer on each side, in
+    /// [`crate::layout::Side::index`] order.
+    pub fn side_slots(&self) -> [Option<u8>; 4] {
+        crate::layout::Side::ALL.map(|s| self.layout.get(s).and_then(|p| self.slot_of(&p.id)))
+    }
+
+    /// The switching half of each edge that has a paired computer.
+    pub fn zones(&self) -> Zones {
+        self.layout.zones(|id| self.slot_of(id).is_some())
     }
 
     pub fn slot_of(&self, id: &str) -> Option<u8> {
@@ -126,7 +145,7 @@ impl Config {
                 return Err(format!("{} is listed twice", c.id));
             }
         }
-        Ok(())
+        self.layout.validate()
     }
 }
 
@@ -173,6 +192,30 @@ mod tests {
         assert_eq!(c.forget(4), None);
         assert_eq!(c.forget(2).unwrap().name, "Desk PC");
         assert_eq!(c.slot_of("AA:AA:AA:AA:AA:02"), Some(1));
+    }
+
+    #[test]
+    fn layout_round_trip_and_forget() {
+        use crate::layout::{Half, Place, Side};
+        let mut c = two();
+        c.layout.set(
+            Side::Right,
+            Some(Place {
+                id: "AA:AA:AA:AA:AA:02".into(),
+                half: Half::Bottom,
+            }),
+        );
+        let text = c.to_toml();
+        assert!(text.contains("[layout.right]"), "{text}");
+        assert_eq!(Config::parse(&text).unwrap(), c);
+        assert_eq!(c.side_slots(), [None, Some(2), None, None]);
+        assert_eq!(c.zones().0, [None, Some(Half::Bottom), None, None]);
+        c.forget(3);
+        assert!(c.layout.is_empty());
+        // A file without a layout still reads.
+        assert!(Config::parse("[[computer]]\nname = \"a\"\nid = \"x\"\n").is_ok());
+        let bad = "[layout.left]\nid = \"x\"\nhalf = \"left\"\n";
+        assert!(Config::parse(bad).unwrap_err().contains("no left half"));
     }
 
     #[test]

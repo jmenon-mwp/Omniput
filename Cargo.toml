@@ -3,9 +3,9 @@ resolver = "3"
 members = ["crates/omniput-core", "crates/omniput", "spikes/windows-ble-hid", "spikes/macos-ble-hid"]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/jmenon-mwp/Omniput"
 description = "Share one computer's keyboard and mouse with others over Bluetooth"

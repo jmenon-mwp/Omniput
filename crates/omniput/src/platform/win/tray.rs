@@ -23,12 +23,14 @@ const WM_TRAY: u32 = WM_APP + 1;
 const ID_SWITCH: usize = 100; // + slot
 const ID_PAIR: usize = 200;
 const ID_QUIT: usize = 201;
+const ID_ARRANGE: usize = 202;
 
 static WAKER: OnceLock<Waker> = OnceLock::new();
 static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
 
 pub enum Choice {
     Switch(u8),
+    Arrange,
     Pair,
     StopPairing,
     Quit,
@@ -134,6 +136,10 @@ impl WinTray {
                 add(flags, ID_SWITCH + i + 1, &label);
             }
             add(MF_STRING | MF_GRAYED, 0, "To come back, press Ctrl+Alt+1");
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+            if !self.state.computers.is_empty() {
+                add(MF_STRING, ID_ARRANGE, "Computer layout...");
+            }
             if self.pairing {
                 add(MF_STRING, ID_PAIR, "Stop pairing");
             } else if self.state.computers.len() < omniput_core::MAX_TARGETS as usize {
@@ -159,6 +165,7 @@ impl WinTray {
             let _ = DestroyMenu(menu);
             match chosen {
                 ID_QUIT => Some(Choice::Quit),
+                ID_ARRANGE => Some(Choice::Arrange),
                 ID_PAIR if self.pairing => Some(Choice::StopPairing),
                 ID_PAIR => Some(Choice::Pair),
                 n if n > ID_SWITCH && n <= ID_SWITCH + 8 => {

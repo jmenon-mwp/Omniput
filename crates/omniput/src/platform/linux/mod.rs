@@ -3,9 +3,11 @@
 //! tray icon that runs as the normal user.
 
 mod app;
+mod arrange;
 mod bluez;
 mod codes;
 mod control;
+mod edges;
 mod hidp;
 mod input;
 mod l2cap;
@@ -31,6 +33,7 @@ pub fn attach_console() {}
 pub fn run(command: Command) -> Result<(), String> {
     match command {
         Command::Tray => tray::run(),
+        Command::Arrange => arrange::run(),
         Command::List => list(),
         Command::Check => setup::check(),
         Command::Service { uid } => app::run(app::Mode::Service { uid }),
@@ -46,7 +49,11 @@ pub fn run(command: Command) -> Result<(), String> {
                 Command::Undo => setup::undo(),
                 Command::Install { as_root } => setup::install(as_root),
                 Command::Uninstall => setup::uninstall(),
-                Command::Tray | Command::List | Command::Check | Command::Service { .. } => {
+                Command::Tray
+                | Command::Arrange
+                | Command::List
+                | Command::Check
+                | Command::Service { .. } => {
                     unreachable!()
                 }
             }

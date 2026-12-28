@@ -3,6 +3,7 @@
 //! nothing here needs admin rights.
 
 mod app;
+mod arrange;
 mod autostart;
 mod ble;
 mod hooks;
@@ -41,6 +42,7 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Run => app::run(false),
         Command::Pair => app::run(true),
         Command::List => list(),
+        Command::Arrange => arrange::run(),
         Command::Forget { n } => forget(n),
         Command::Check => {
             ble::check_adapter().map(|_| say!("This PC can act as a Bluetooth keyboard and mouse."))

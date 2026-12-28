@@ -42,7 +42,8 @@ Only the latest release gets security fixes.
 | Linux | the service, as the `omniput` system user in group `input` | reads and grabs `/dev/input/event*` |
 | Linux | the service, with `CAP_NET_BIND_SERVICE` only | binds the Bluetooth keyboard channels (L2CAP PSM 17 and 19, below 0x1001) |
 | Linux | `install --as-root` (optional) | for systems whose policy refuses the above; the service then runs as root |
-| Linux | the tray, as you | shows state only; never sees input |
+| Linux | the tray, as you | shows state; on X11, watches pointer motion and position (never keys) to switch at screen edges |
+| Linux, Windows | the layout window (`omniput arrange`), as you | edits the layout; never sees input |
 | Windows | you (no admin) | low-level keyboard and mouse hooks and WinRT Bluetooth need no admin rights |
 
 The Linux service is also sandboxed by systemd: `NoNewPrivileges`,
@@ -58,15 +59,23 @@ The program the service runs must be changeable only by root: the package's
 The tray talks to the service over `/run/omniput/control.sock`. Anyone may
 connect, but the service answers only the user who installed it and root,
 checked by the kernel (`SO_PEERCRED`). The socket carries computer names,
-connection states and notification texts, never input.
+connection states, the layout and notification texts, never input. From the
+tray it takes `switch`, `connect`, `edge` (the pointer was pushed against a
+screen edge) and a new layout from the layout window, which the service
+checks before saving.
+
+Screen edges: while input is on the main computer, the Linux tray (X11)
+and the Windows program read the pointer's motion and position and the
+monitor positions, to notice a push against an edge. Neither looks at keys
+for this, and nothing about the pointer is stored or logged.
 
 ## What is stored
 
 | OS | File | Holds |
 |---|---|---|
-| Linux | `/var/lib/omniput/config.toml` | paired computers: name, Bluetooth address, hotkey order |
+| Linux | `/var/lib/omniput/config.toml` | paired computers: name, Bluetooth address, hotkey order; the layout |
 | Linux | the system journal (`journalctl -u omniput`) | events and computer names |
-| Windows | `%APPDATA%\Omniput\config.toml` | paired computers: name, Windows device id |
+| Windows | `%APPDATA%\Omniput\config.toml` | paired computers: name, Windows device id; the layout |
 | Windows | `%LOCALAPPDATA%\Omniput\omniput.log` (at most about 1 MB) | events and computer names |
 
 ## Known limits

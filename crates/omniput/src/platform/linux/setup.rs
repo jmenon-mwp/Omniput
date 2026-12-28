@@ -142,9 +142,14 @@ fn service_binary() -> Result<PathBuf, String> {
     std::fs::create_dir_all(LIB).map_err(|e| e.to_string())?;
     std::fs::set_permissions(LIB, std::fs::Permissions::from_mode(0o755))
         .map_err(|e| e.to_string())?;
-    std::fs::copy(&exe, &target).map_err(|e| e.to_string())?;
-    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755))
+    // Copy beside it, then rename over it: the running service and tray
+    // keep the old file open, and writing into it would fail ("text file
+    // busy"). A rename swaps it in at once.
+    let fresh = Path::new(LIB).join("omniput.new");
+    std::fs::copy(&exe, &fresh).map_err(|e| e.to_string())?;
+    std::fs::set_permissions(&fresh, std::fs::Permissions::from_mode(0o755))
         .map_err(|e| e.to_string())?;
+    std::fs::rename(&fresh, &target).map_err(|e| e.to_string())?;
     Ok(target)
 }
 

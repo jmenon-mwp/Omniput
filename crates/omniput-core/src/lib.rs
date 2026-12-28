@@ -10,6 +10,7 @@ pub mod config;
 pub mod event;
 pub mod hotkey;
 pub mod keymap;
+pub mod layout;
 pub mod platform;
 pub mod report;
 pub mod runtime;

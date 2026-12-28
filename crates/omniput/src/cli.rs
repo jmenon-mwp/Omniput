@@ -26,6 +26,10 @@ pub enum Command {
         #[arg(value_parser = clap::value_parser!(u8).range(2..=(1 + omniput_core::MAX_TARGETS as i64)))]
         n: u8,
     },
+    /// Place the paired computers left, right, above or below this one, to
+    /// switch by pushing the mouse against that screen edge.
+    #[cfg(any(target_os = "linux", windows))]
+    Arrange,
     /// Check that Bluetooth here can act as a keyboard and mouse.
     Check,
     /// Linux: free the Bluetooth keyboard channels from BlueZ (once, root).

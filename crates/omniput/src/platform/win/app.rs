@@ -63,6 +63,7 @@ pub fn run(pair: bool) -> Result<(), String> {
     let hooks = hooks::start(waker.clone())?;
     let tray = WinTray::new(waker.clone())?;
     let mut rt: Rt = Runtime::new(hooks, ble, tray, config.names());
+    apply_layout(&mut rt, &config);
 
     let mut app = App {
         pairing_until: None,
@@ -181,6 +182,7 @@ impl App {
             AppEvent::Advertising(status) => say!("Bluetooth advertising: {status}."),
             AppEvent::TrayClicked => match rt.tray().menu() {
                 Some(Choice::Switch(slot)) => rt.handle(Event::TrayRequest { slot }, now()),
+                Some(Choice::Arrange) => open_arrange(),
                 Some(Choice::Pair) => self.open_pairing(rt)?,
                 Some(Choice::StopPairing) => self.close_pairing(rt, "Pairing stopped.")?,
                 Some(Choice::Quit) => return Ok(false),
@@ -227,6 +229,7 @@ impl App {
         self.config_stamp = stamp();
         rt.transport_mut().set_ids(ids(config));
         rt.set_computers(config.names(), t);
+        apply_layout(rt, config);
         rt.handle(Event::LinkUp { slot }, t);
         say!("Paired with {name}: Ctrl+Alt+{} switches to it.", slot + 1);
         self.pairing_until = None;
@@ -265,7 +268,7 @@ impl App {
         Ok(())
     }
 
-    /// `omniput forget` changed the file: follow it.
+    /// `omniput forget` or the arrange window changed the file: follow it.
     fn reload(&mut self, rt: &mut Rt, config: &mut Config) {
         let s = stamp();
         if s == self.config_stamp {
@@ -274,22 +277,46 @@ impl App {
         self.config_stamp = s;
         match Config::load(&config_path()) {
             Ok(new) if new != *config => {
+                let computers_changed = new.computers != config.computers;
                 *config = new;
                 rt.transport_mut().set_ids(ids(config));
                 rt.set_computers(config.names(), now());
+                apply_layout(rt, config);
                 for id in rt.transport().subscribed() {
                     if let Some(slot) = rt.transport().slot(&id) {
                         rt.handle(Event::LinkUp { slot }, now());
                     }
                 }
-                say!(
-                    "The list of paired computers changed; now {}.",
-                    config.computers.len()
-                );
+                if computers_changed {
+                    say!(
+                        "The list of paired computers changed; now {}.",
+                        config.computers.len()
+                    );
+                } else {
+                    say!("The layout of the computers changed.");
+                }
             }
             Ok(_) => {}
             Err(e) => say!("Ignoring the changed config file: {e}"),
         }
+    }
+}
+
+/// Tell the core and the hooks where the computers sit.
+fn apply_layout(rt: &mut Rt, config: &Config) {
+    rt.set_sides(config.side_slots());
+    rt.capture().set_zones(config.zones());
+}
+
+/// The arrange window, as its own process (same program, same user).
+fn open_arrange() {
+    match std::env::current_exe() {
+        Ok(me) => {
+            if let Err(e) = std::process::Command::new(me).arg("arrange").spawn() {
+                say!("Could not open the arrange window: {e}");
+            }
+        }
+        Err(e) => say!("Could not open the arrange window: {e}"),
     }
 }
 

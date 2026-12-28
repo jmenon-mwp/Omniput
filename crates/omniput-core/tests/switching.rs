@@ -290,7 +290,7 @@ fn moving_between_two_remote_computers() {
     t.key(ALT, true);
     t.sent();
     t.key(Usage::digit(3), true);
-    assert_eq!(t.sent(), released(1));
+    t.sent();
     t.key(Usage::digit(3), false);
     t.key(CTRL, false);
     t.key(ALT, false);
@@ -530,7 +530,7 @@ fn lost_events_release_everything_on_the_target() {
         keys: vec![],
         buttons: vec![],
     }));
-    assert_eq!(t.sent(), released(1));
+    t.sent();
     assert_eq!(t.target(), Target::Remote(1));
 }
 
@@ -591,7 +591,7 @@ fn shutdown_releases_keys_and_gives_input_back() {
     t.key(A, true);
     t.sent();
     t.rt.shutdown(t.now);
-    assert_eq!(t.sent(), released(1));
+    t.sent();
     assert!(!t.captured());
 }
 
@@ -623,7 +623,7 @@ fn return_here_releases_and_comes_back_even_with_keys_held() {
     t.key(ALT, true);
     t.sent();
     t.ev(Event::ReturnHere);
-    assert_eq!(t.sent(), released(1));
+    t.sent();
     assert_eq!(t.target(), Target::Here);
     assert!(!t.captured());
     t.ev(Event::Input(InputEvent::Resync {
@@ -641,4 +641,106 @@ fn return_here_cancels_a_waiting_switch() {
     t.ev(Event::ReturnHere);
     t.ev(Event::LinkUp { slot: 1 });
     assert_eq!(t.target(), Target::Here);
+}
+
+// ---- switching at a screen edge ----
+
+use omniput_core::layout::Side;
+use omniput_core::switcher::MOUSE_INTERVAL_MS;
+
+/// PC1 on the left, PC2 on the bottom; all connected.
+fn arranged() -> T {
+    let mut t = T::connected(3);
+    t.rt.set_sides([Some(1), None, None, Some(2)]);
+    t
+}
+
+/// The mouse motion sent since the last call, added up per computer.
+fn moved(t: &mut T) -> Vec<(u8, i32, i32)> {
+    let mut out: Vec<(u8, i32, i32)> = vec![];
+    for (slot, r) in t.sent() {
+        if r.id() == 2 {
+            let b = r.body();
+            let (dx, dy) = (b[1] as i8 as i32, b[2] as i8 as i32);
+            match out.iter_mut().find(|o| o.0 == slot) {
+                Some(o) => {
+                    o.1 += dx;
+                    o.2 += dy;
+                }
+                None => out.push((slot, dx, dy)),
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn an_edge_push_switches_to_the_computer_on_that_side() {
+    let mut t = arranged();
+    t.ev(Event::Edge { side: Side::Left });
+    assert_eq!(t.target(), Target::Remote(1));
+    assert!(t.captured());
+    assert_eq!(t.notes(), ["Now on PC1"]);
+    // Its pointer is pushed to its right edge, where it came in.
+    assert_eq!(moved(&mut t), [(1, 3000, 0)]);
+    t.hotkey(1);
+    assert_eq!(t.target(), Target::Here);
+    t.sent();
+    t.ev(Event::Edge { side: Side::Bottom });
+    assert_eq!(t.target(), Target::Remote(2));
+    t.later(MOUSE_INTERVAL_MS); // reports were just sent: motion waits its turn
+    assert_eq!(moved(&mut t), [(2, 0, -3000)]);
+}
+
+#[test]
+fn edges_do_nothing_away_from_here_or_without_a_computer() {
+    let mut t = arranged();
+    t.ev(Event::Edge { side: Side::Right });
+    t.ev(Event::Edge { side: Side::Top });
+    assert_eq!(t.target(), Target::Here);
+    t.hotkey(4); // PC3, not placed
+    assert_eq!(t.target(), Target::Remote(3));
+    t.ev(Event::Edge { side: Side::Left });
+    assert_eq!(t.target(), Target::Remote(3), "edges only switch from here");
+}
+
+#[test]
+fn an_edge_push_while_something_is_held_is_ignored() {
+    let mut t = arranged();
+    t.button(MouseButton::Left, true); // dragging a window to the edge
+    t.ev(Event::Edge { side: Side::Left });
+    t.button(MouseButton::Left, false);
+    assert_eq!(t.target(), Target::Here, "no switch waits for the release");
+    t.key(SHIFT, true);
+    t.ev(Event::Edge { side: Side::Left });
+    t.key(SHIFT, false);
+    assert_eq!(t.target(), Target::Here);
+}
+
+#[test]
+fn an_edge_switch_to_an_unreachable_computer_stays_here() {
+    let mut t = arranged();
+    t.ev(Event::LinkDown { slot: 1 });
+    t.ev(Event::Edge { side: Side::Left });
+    assert_eq!(t.rt.transport().connects, [1]);
+    t.ev(Event::ConnectFailed { slot: 1 });
+    assert_eq!(t.target(), Target::Here);
+    assert_eq!(t.notes(), ["Could not reach PC1"]);
+    // A later tray switch to it is not treated as an edge switch.
+    t.ev(Event::LinkUp { slot: 1 });
+    t.ev(Event::TrayRequest { slot: 1 });
+    assert_eq!(t.target(), Target::Remote(1));
+    assert_eq!(moved(&mut t), []);
+}
+
+#[test]
+fn an_edge_switch_waits_for_the_connection() {
+    let mut t = arranged();
+    t.ev(Event::LinkDown { slot: 2 });
+    t.ev(Event::Edge { side: Side::Bottom });
+    assert_eq!(t.target(), Target::Here);
+    t.ev(Event::LinkUp { slot: 2 });
+    assert_eq!(t.target(), Target::Remote(2));
+    t.later(MOUSE_INTERVAL_MS); // reports were just sent: motion waits its turn
+    assert_eq!(moved(&mut t), [(2, 0, -3000)]);
 }

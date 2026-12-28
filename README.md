@@ -20,6 +20,8 @@ like any Bluetooth keyboard and need no software.
 - Only paired computers are accepted, over encrypted connections.
 - A tray icon shows where input is going, which computers are connected,
   and notifications.
+- Optionally, place up to four computers around this one (left, right,
+  above, below) and switch by pushing the pointer against that screen edge.
 
 ## What works where
 
@@ -85,6 +87,29 @@ Each new computer gets the next hotkey.
       sudo omniput pair
       sudo systemctl start omniput
 
+### Switching at screen edges
+
+Choose **Computer layout...** in the tray menu (or run `omniput arrange`)
+and drag each computer to the side of this screen where it sits: left,
+right, top or bottom, so up to five computers with this one in the middle.
+
+- Pushing the pointer against that edge switches to the computer there.
+  Its pointer appears at the matching edge of its screen.
+- Only half of each edge switches: by default the bottom half of the left
+  and right edges and the right half of the top and bottom edges. Click
+  the other half of an edge in the layout window to use it instead. The
+  other half and the corners stay free for your desktop's own gestures.
+- With several monitors, only outer edges count, so you can still move
+  between your own screens.
+- Edges don't switch while a key or mouse button is held (dragging a
+  window to the edge does nothing).
+- Coming back is always **Ctrl+Alt+1**: the other computers see an ordinary
+  Bluetooth mouse, so Omniput can't tell where their pointer is.
+
+Edge switching works on Windows and in X11 sessions on Linux. Wayland
+doesn't let programs read the pointer's position, so there only the
+hotkeys switch.
+
 ## Commands
 
 | Command | Does |
@@ -93,6 +118,7 @@ Each new computer gets the next hotkey.
 | `omniput pair` | the same, with pairing open for 5 minutes |
 | `omniput list` | the paired computers and their hotkeys |
 | `omniput forget N` | remove the computer on Ctrl+Alt+N |
+| `omniput arrange` | place computers around this one, for switching at screen edges |
 | `omniput check` | check that Bluetooth here can act as a keyboard |
 | `omniput install` / `uninstall` | start automatically, or stop doing so; pairings are kept |
 | `omniput setup` / `undo` | Linux only: change BlueZ for Omniput, or put it back |
@@ -104,6 +130,7 @@ Each new computer gets the next hotkey.
   the keyboard, so input stays on the main computer there.
 - Linux: Bluetooth keyboards and mice can't connect to the main computer
   while Omniput is set up.
+- Linux on Wayland: screen edges don't switch (see above).
 
 ## Privacy and security
 

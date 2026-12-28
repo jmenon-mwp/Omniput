@@ -71,6 +71,12 @@ pub enum Event {
     TrayRequest {
         slot: u8,
     },
+    /// The mouse was pushed against the switching part of a screen edge
+    /// (see [`crate::layout::EdgeWatch`]). Switches to the computer on that
+    /// side, only while input is here and nothing is held.
+    Edge {
+        side: crate::layout::Side,
+    },
     /// Taking over the local keyboard and mouse failed (another program
     /// holds them); input stays here.
     CaptureFailed,

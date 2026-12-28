@@ -1,10 +1,13 @@
 //! `omniput tray`: the tray icon, run as the normal user, never root. It
 //! shows what the service tells it and asks it to switch; it never sees
-//! input.
+//! keys. On X11 it also watches the pointer for pushes against a switching
+//! screen edge (see `edges`), and opens the arrange window.
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,12 +17,30 @@ use ksni::menu::StandardItem;
 use serde::Deserialize;
 use zbus::Connection;
 
+use omniput_core::layout::{Half, Side, Zones};
+
 use super::control::SOCKET;
+use super::edges;
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 struct State {
     target: u8,
     computers: Vec<(String, bool)>,
+    /// Side name to (slot, half).
+    #[serde(default)]
+    layout: BTreeMap<String, (u8, String)>,
+}
+
+impl State {
+    fn zones(&self) -> Zones {
+        let mut zones = Zones::default();
+        for (side, (_, half)) in &self.layout {
+            if let (Some(side), Some(half)) = (Side::parse(side), Half::parse(half)) {
+                zones.0[side.index()] = Some(half);
+            }
+        }
+        zones
+    }
 }
 
 #[derive(Deserialize)]
@@ -113,6 +134,17 @@ impl ksni::Tray for Icon {
             );
         }
         menu.push(item("To come back, press Ctrl+Alt+1".into(), false).into());
+        menu.push(MenuItem::Separator);
+        menu.push(
+            StandardItem {
+                activate: Box::new(|_, _| open_arrange()),
+                ..item(
+                    "Computer layout...".into(),
+                    self.state.is_some() && !state.computers.is_empty(),
+                )
+            }
+            .into(),
+        );
         let all_up = state.computers.iter().all(|c| c.1);
         menu.push(
             StandardItem {
@@ -139,6 +171,13 @@ fn plain(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+}
+
+/// The arrange window, as its own process (same program, run as this user).
+fn open_arrange() {
+    if let Ok(me) = std::env::current_exe() {
+        let _ = std::process::Command::new(me).arg("arrange").spawn();
+    }
 }
 
 fn notify(session: &Option<Connection>, title: &str, body: &str) {
@@ -181,6 +220,8 @@ pub fn run() -> Result<(), String> {
     .spawn()
     .map_err(|e| format!("could not show the tray icon: {e}"))?;
     let session = zbus::block_on(Connection::session()).ok();
+    let shared = Arc::new(edges::Shared::default());
+    edges::spawn(shared.clone(), writer.clone());
 
     loop {
         if let Ok(stream) = UnixStream::connect(SOCKET) {
@@ -191,6 +232,8 @@ pub fn run() -> Result<(), String> {
                 match serde_json::from_str::<Line>(&line) {
                     Ok(Line::Note { note }) => notify(&session, &note.0, &note.1),
                     Ok(Line::State(s)) => {
+                        *shared.zones.lock().unwrap() = s.zones();
+                        shared.here.store(s.target == 0, Ordering::Relaxed);
                         handle.update(|icon| icon.state = Some(s.clone()));
                         before = Some(s);
                     }
@@ -198,6 +241,7 @@ pub fn run() -> Result<(), String> {
                 }
             }
             *writer.lock().unwrap() = None;
+            shared.here.store(false, Ordering::Relaxed);
             handle.update(|icon| icon.state = None);
             if before.is_some_and(|b| b.target > 0) {
                 notify(

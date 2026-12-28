@@ -92,6 +92,12 @@ impl<I: InputCapture, T: HidTransport, Y: Tray> Runtime<I, T, Y> {
         self.refresh_tray();
     }
 
+    /// The computer on each side changed (slots in
+    /// [`crate::layout::Side::index`] order).
+    pub fn set_sides(&mut self, sides: [Option<u8>; 4]) {
+        self.switcher.set_sides(sides);
+    }
+
     /// Release everything on the target and give input back.
     pub fn shutdown(&mut self, now: u64) {
         let commands = self.switcher.shutdown(now);

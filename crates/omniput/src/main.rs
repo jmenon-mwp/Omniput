@@ -5,6 +5,8 @@
 // own; commands run from a terminal attach to that terminal instead.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(any(target_os = "linux", windows))]
+mod arrange;
 mod cli;
 mod log;
 mod platform;

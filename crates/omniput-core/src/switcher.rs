@@ -6,6 +6,9 @@
 //!   sent to it.
 //! - Switching to a computer that can't be reached leaves input where it is.
 //! - If the active link drops, input returns here.
+//! - Pushing the mouse against a screen edge switches to the computer placed
+//!   on that side (only while input is here and nothing is held), and puts
+//!   that computer's pointer at the edge it came in from.
 //!
 //! It takes [`Event`]s and returns [`Command`]s; it does no I/O, so it can be
 //! tested without hardware. Times are milliseconds on a monotonic clock.
@@ -15,12 +18,19 @@ use std::collections::BTreeSet;
 use crate::event::{Event, InputEvent};
 use crate::hotkey;
 use crate::keymap::Usage;
+use crate::layout::Side;
 use crate::report::Report;
 use crate::{MAX_TARGETS, Target};
 
 /// Mouse motion goes out at most once per this many milliseconds (about 100
 /// reports a second), unless a key or button forces it.
 pub const MOUSE_INTERVAL_MS: u64 = 10;
+
+/// After an edge switch, the other computer's pointer is pushed this far
+/// (in mouse counts) towards the side it came in from, so it appears at
+/// that edge. Its height there is wherever it was: the other computer's
+/// pointer position can't be known.
+pub const ENTRY_COUNTS: i32 = 3000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -81,6 +91,10 @@ pub struct Switcher {
     remote: Remote,
     now: u64,
     busy_until: u64,
+    /// The computer on each side (slots, [`Side::index`] order).
+    sides: [Option<u8>; 4],
+    /// The pending switch came from an edge: (slot, side).
+    entry: Option<(u8, Side)>,
     out: Vec<Command>,
 }
 
@@ -97,6 +111,8 @@ impl Switcher {
             remote: Remote::default(),
             now: 0,
             busy_until: 0,
+            sides: [None; 4],
+            entry: None,
             out: Vec::new(),
         }
     }
@@ -139,6 +155,15 @@ impl Switcher {
         self.take()
     }
 
+    /// The computer on each side, as slots in [`Side::index`] order.
+    pub fn set_sides(&mut self, sides: [Option<u8>; 4]) {
+        self.sides = sides;
+    }
+
+    pub fn sides(&self) -> [Option<u8>; 4] {
+        self.sides
+    }
+
     /// Before exiting: release everything on the target and give input back.
     pub fn shutdown(&mut self, now: u64) -> Vec<Command> {
         self.now = now;
@@ -178,7 +203,20 @@ impl Switcher {
             Event::ConnectFailed { slot } => self.connect_failed(slot),
             Event::TrayRequest { slot } => {
                 if self.target == Target::Here && self.slot_index(slot).is_some() {
+                    self.entry = None;
                     self.want = Some(Target::Remote(slot));
+                }
+            }
+            Event::Edge { side } => {
+                let idle = self.keys_down.is_empty() && self.buttons_down == 0;
+                if let Some(slot) = self.sides[side.index()]
+                    && self.target == Target::Here
+                    && self.want.is_none()
+                    && idle
+                    && self.slot_index(slot).is_some()
+                {
+                    self.want = Some(Target::Remote(slot));
+                    self.entry = Some((slot, side));
                 }
             }
             Event::CaptureFailed => {
@@ -194,6 +232,7 @@ impl Switcher {
             }
             Event::ReturnHere => {
                 self.want = None;
+                self.entry = None;
                 self.connecting = None;
                 if self.target != Target::Here {
                     self.release_all();
@@ -256,6 +295,7 @@ impl Switcher {
     }
 
     fn hotkey(&mut self, t: Target) {
+        self.entry = None;
         if t == self.target {
             // Back to where input already is: cancel any pending switch.
             self.want = None;
@@ -300,6 +340,19 @@ impl Switcher {
                     to: want,
                     why: Why::Asked,
                 });
+                if let Some((s, side)) = self.entry.take()
+                    && s == slot
+                {
+                    // It came in from `side`, so it appears at the far edge.
+                    let (dx, dy) = match side {
+                        Side::Left => (ENTRY_COUNTS, 0),
+                        Side::Right => (-ENTRY_COUNTS, 0),
+                        Side::Top => (0, ENTRY_COUNTS),
+                        Side::Bottom => (0, -ENTRY_COUNTS),
+                    };
+                    self.remote.dx = dx;
+                    self.remote.dy = dy;
+                }
             }
         }
     }
@@ -309,6 +362,7 @@ impl Switcher {
             self.connecting = None;
             if self.want == Some(Target::Remote(slot)) {
                 self.want = None;
+                self.entry = None;
                 self.out.push(Command::Unreachable { slot });
             }
         }
