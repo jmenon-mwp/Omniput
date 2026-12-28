@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Omniput</title>
+  <!-- A key with a mouse pointer leaving it: this keyboard and mouse,
+       going to another computer. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3D6BF5"/>
+      <stop offset="1" stop-color="#1B2C86"/>
+    </linearGradient>
+    <linearGradient id="cap" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#DDE5FF"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)"/>
+  <!-- the key: shadow, cap, top face -->
+  <rect x="104" y="140" width="208" height="208" rx="44" fill="#14215F" opacity="0.35"/>
+  <rect x="104" y="128" width="208" height="208" rx="44" fill="url(#cap)"/>
+  <rect x="136" y="152" width="144" height="128" rx="28" fill="#FFFFFF"/>
+  <!-- the pointer leaving it -->
+  <path d="M262 238 L262 420 L304 380 L334 448 L366 434 L336 368 L394 366 Z" fill="#5EEAD4" stroke="#1B2C86" stroke-width="16" stroke-linejoin="round"/>
+</svg>

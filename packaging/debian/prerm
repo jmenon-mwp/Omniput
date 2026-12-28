@@ -1,0 +1,11 @@
+#!/bin/sh
+# Before the package is removed (not upgraded): stop and remove the service,
+# tray launchers and Bluetooth change that "omniput install" and "setup"
+# added. Pairings in /var/lib/omniput are kept.
+set -e
+if [ "$1" = "remove" ] && [ -x /usr/bin/omniput ]; then
+    /usr/bin/omniput uninstall || true
+    /usr/bin/omniput undo || true
+fi
+#DEBHELPER#
+exit 0

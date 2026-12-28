@@ -1,0 +1,15 @@
+[package]
+name = "omniput-macos-spike"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Feasibility test: can a Mac act as a Bluetooth LE keyboard? Pairs and types one letter."
+publish = false
+
+[target.'cfg(target_os = "macos")'.dependencies]
+omniput-core.workspace = true
+objc2 = { version = "0.6", features = ["exception"] }
+objc2-foundation = "0.3"
+objc2-core-bluetooth = "0.3"
+dispatch2 = "0.3"

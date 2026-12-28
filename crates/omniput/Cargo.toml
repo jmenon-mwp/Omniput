@@ -1,0 +1,88 @@
+[package]
+name = "omniput"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["bluetooth", "keyboard", "mouse", "kvm", "hid"]
+categories = ["command-line-utilities"]
+
+[build-dependencies]
+embed-resource = "3.0"
+
+[dependencies]
+omniput-core.workspace = true
+clap.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev = "0.13"
+libc = "0.2"
+serde.workspace = true
+serde_json = "1.0"
+ksni = { version = "0.4", default-features = false, features = ["blocking", "zruntime"] }
+zbus = { version = "6.9", default-features = false, features = ["default-rt", "proxy", "service"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = [
+    "Devices_Bluetooth",
+    "Devices_Bluetooth_GenericAttributeProfile",
+    "Devices_Enumeration",
+    "Devices_Radios",
+    "Foundation",
+    "Foundation_Collections",
+    "Storage_Streams",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Input",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# Linux packages. Build with: cargo deb -p omniput ; cargo generate-rpm -p crates/omniput
+[package.metadata.deb]
+maintainer = "The Omniput contributors"
+copyright = "The Omniput contributors"
+license-file = ["../../LICENSE-MIT", "0"]
+section = "utils"
+priority = "optional"
+depends = "$auto, bluez"
+extended-description = """\
+Omniput makes this computer act as a standard Bluetooth keyboard and mouse \
+for other computers, which need no software. Ctrl+Alt+1 types here; \
+Ctrl+Alt+2 to 9 type on paired computers. After installing, run \
+sudo omniput setup, sudo omniput pair and sudo omniput install."""
+maintainer-scripts = "../../packaging/debian/"
+assets = [
+    ["target/release/omniput", "usr/bin/", "755"],
+    ["../../assets/logo/omniput-icon.svg", "usr/share/icons/hicolor/scalable/apps/omniput.svg", "644"],
+    ["../../README.md", "usr/share/doc/omniput/README.md", "644"],
+    ["../../SECURITY.md", "usr/share/doc/omniput/SECURITY.md", "644"],
+    ["../../LICENSE-MIT", "usr/share/doc/omniput/LICENSE-MIT", "644"],
+    ["../../LICENSE-APACHE", "usr/share/doc/omniput/LICENSE-APACHE", "644"],
+]
+
+[package.metadata.generate-rpm]
+summary = "Share one keyboard and mouse with other computers over Bluetooth"
+license = "MIT OR Apache-2.0"
+pre_uninstall_script = "../../packaging/rpm/preun.sh"
+assets = [
+    { source = "target/release/omniput", dest = "/usr/bin/omniput", mode = "755" },
+    { source = "../../assets/logo/omniput-icon.svg", dest = "/usr/share/icons/hicolor/scalable/apps/omniput.svg", mode = "644" },
+    { source = "../../README.md", dest = "/usr/share/doc/omniput/README.md", mode = "644", doc = true },
+    { source = "../../SECURITY.md", dest = "/usr/share/doc/omniput/SECURITY.md", mode = "644", doc = true },
+    { source = "../../LICENSE-MIT", dest = "/usr/share/licenses/omniput/LICENSE-MIT", mode = "644", doc = true },
+    { source = "../../LICENSE-APACHE", dest = "/usr/share/licenses/omniput/LICENSE-APACHE", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+bluez = "*"

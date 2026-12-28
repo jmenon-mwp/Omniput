@@ -1,0 +1,12 @@
+[package]
+name = "omniput-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "OS-independent core of Omniput: switching, hotkeys, key mapping, HID reports, config"
+
+[dependencies]
+serde.workspace = true
+toml.workspace = true
+thiserror.workspace = true
